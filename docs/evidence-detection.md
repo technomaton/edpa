@@ -151,7 +151,11 @@ or canonical person id; unknown tokens are credited as-is and warned
 ## Aggregation algorithm
 
 `detect_contributors.py` reads each item's `evidence[]` (legacy
-`ci_signals[]` is read transparently) and rebuilds `contributors[]`:
+`ci_signals[]` is read transparently) and rebuilds `contributors[]`.
+Signal weights and the raw `contribution_score` can both be negative.
+For example, a `yaml_edit` revert worth −0.5 reduces the author's score from 4 to 3.5.
+The revert tag stays in `evidence[]`, so validation accepts the signed weight in `contributors[].signals[]` without a tag.
+Only the share calculation treats a negative net score as zero.
 
 ```text
 for each item:
@@ -160,14 +164,14 @@ for each item:
     # zero-weight signals are skipped (audit/analytics-only)
     # multiple firings of the same signal type stack additively
 
-  if Σ contribution_score[*, item] > 0:
+    credit[P, item] = max(0, contribution_score[P, item])
+
+  if Σ credit[*, item] > 0:
     for each person:
-      cw[P, item] = contribution_score[P, item]
-                  / Σ contribution_score[*, item]
+      cw[P, item] = credit[P, item] / Σ credit[*, item]
     # Σ_persons cw[*, item] = 1.0  per-item invariant
   else:
-    # 0 signals detected — leave existing contributors[] untouched
-    # and emit a warning. Engine skips the item.
+    # No positive net scores. Leave existing contributors[] untouched.
 ```
 
 `detect_contributors.py --all-items` refreshes `contributors[]` for

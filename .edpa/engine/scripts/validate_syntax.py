@@ -23,6 +23,7 @@ except ImportError:
     pass
 import ast
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -433,6 +434,14 @@ def _schema_for_path(path: Path):
     return None, None
 
 
+def _is_finite_number(value) -> bool:
+    """Accept signed numbers and numeric strings, excluding YAML booleans."""
+    try:
+        return not isinstance(value, bool) and math.isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def validate_backlog_schema(path: Path, data, *, strict=False):
     """Validate a parsed backlog-item dict against ITEM_SCHEMA.
 
@@ -543,7 +552,7 @@ def validate_backlog_schema(path: Path, data, *, strict=False):
     # Contributors schema (v1.11+). Each entry carries:
     #   - person   (required, person id from people.yaml)
     #   - cw       (per-item normalized share, [0,1])
-    #   - contribution_score (raw sum of signal weights, ≥ 0)
+    #   - contribution_score (raw sum of signed signal weights)
     #   - signals  (list of signal records with type/ref/weight/...)
     #
     # Legacy keys from earlier schema versions are HARD errors with a
@@ -614,21 +623,14 @@ def validate_backlog_schema(path: Path, data, *, strict=False):
                     cw_sum += cw_num
                     cw_seen += 1
 
-                # contribution_score — informational, must be ≥ 0 if present
+                # detect_contributors keeps signed weights and raw scores for
+                # audit. Only the score used to compute cw is clamped at zero.
                 cs_value = entry.get("contribution_score")
-                if cs_value is not None:
-                    try:
-                        cs_num = float(cs_value)
-                        if cs_num < 0:
-                            errors.append(
-                                f"{path}: contributors[{idx}] "
-                                f"contribution_score must be ≥ 0 (got {cs_num})"
-                            )
-                    except (TypeError, ValueError):
-                        errors.append(
-                            f"{path}: contributors[{idx}] contribution_score "
-                            f"must be numeric (got {cs_value!r})"
-                        )
+                if "contribution_score" in entry and not _is_finite_number(cs_value):
+                    errors.append(
+                        f"{path}: contributors[{idx}] contribution_score "
+                        f"must be numeric (got {cs_value!r})"
+                    )
 
                 # signals — list of records with type/ref/weight at minimum
                 signals = entry.get("signals")
@@ -651,19 +653,13 @@ def validate_backlog_schema(path: Path, data, *, strict=False):
                                         f"{path}: contributors[{idx}].signals[{s_idx}] "
                                         f"missing '{required}'"
                                     )
-                            sw = sig.get("weight")
-                            if sw is not None:
-                                try:
-                                    if float(sw) < 0:
-                                        errors.append(
-                                            f"{path}: contributors[{idx}].signals"
-                                            f"[{s_idx}].weight must be ≥ 0"
-                                        )
-                                except (TypeError, ValueError):
-                                    errors.append(
-                                        f"{path}: contributors[{idx}].signals"
-                                        f"[{s_idx}].weight must be numeric"
-                                    )
+                            # A yaml_edit revert survives read_evidence() as
+                            # a negative weight without its audit tags.
+                            if "weight" in sig and not _is_finite_number(sig["weight"]):
+                                errors.append(
+                                    f"{path}: contributors[{idx}].signals"
+                                    f"[{s_idx}].weight must be numeric"
+                                )
 
             # Per-item invariant: Σ cw = 1.0 (when contributors exist).
             # Allow rounding tolerance because YAML values are

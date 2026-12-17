@@ -75,7 +75,7 @@ def extract_contributors(item):
     computation. Each contributors[] entry already has:
       - person      (canonical id from people.yaml)
       - cw          (per-item-normalized share, [0,1])
-      - contribution_score (raw sum of signal weights, ≥ 0)
+      - contribution_score (raw sum of signed signal weights)
       - signals[]   (audit trail with type/ref/weight/...)
 
     Engine reads cw verbatim — no role mapping, no signal scoring,
