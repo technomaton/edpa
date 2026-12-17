@@ -231,7 +231,7 @@ they are **additive signals**, not overrides.
 
 Rules:
 - All signals contribute additively to `contribution_score`; no priority dominance
-- `cw[P, item] = contribution_score[P, item] / Σ_persons contribution_score[*, item]`
+- Compute `cw` by normalizing `max(0, contribution_score)` across people and keep the signed score for audit
 - Multiple `/contribute` lines for the same person stack additively
 - Role labels are derived from signal types at display time only — never stored
 
@@ -290,8 +290,8 @@ no mode selector):
 
 ```text
 contribution_score[P, item] = Σ signal_weight × signal_fired(P, item)
-cw[P, item]                 = contribution_score[P, item]
-                              / Σ_persons contribution_score[*, item]
+credit[P, item]             = max(0, contribution_score[P, item])
+cw[P, item]                 = credit[P, item] / Σ_persons credit[*, item]
 score[P, item]              = JobSize[item] × cw[P, item]
 ratio[P, item]              = score[P, item] / Σ_items_of_P score
 DerivedHours[P, item]       = ratio[P, item] × Capacity[P, I]
@@ -326,7 +326,8 @@ the snapshot if either fails.
 Single semantic: **cw is the per-item share of contribution**.
 
 ```text
-cw[P, item] = contribution_score[P, item] / Σ_persons contribution_score[*, item]
+credit[P, item] = max(0, contribution_score[P, item])
+cw[P, item] = credit[P, item] / Σ_persons credit[*, item]
 Σ_persons cw[*, item] = 1.0
 ```
 

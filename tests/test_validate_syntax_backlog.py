@@ -145,6 +145,63 @@ def test_done_story_with_iteration_passes():
     assert not errors, errors
 
 
+@pytest.mark.parametrize("weight, tag, score, cw", [
+    (-0.5, "revert(-0)", 3.5, 0.4667),
+    (-4.5, "revert(-9)", -0.5, 0.0),
+])
+def test_validate_refreshed_revert(tmp_path, weight, tag, score, cw):
+    """A revert can make the signal alone or the entire net score negative (#102)."""
+    from _md_frontmatter import load_md, save_md_item
+    from detect_contributors import cmd_all_items
+
+    root = tmp_path / ".edpa"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "people.yaml").write_text("people: [{id: alice}, {id: bob}]\n")
+    path = root / "backlog" / "stories" / "S-1.md"
+    path.parent.mkdir(parents=True)
+    save_md_item(path, _story(status="Backlog", evidence=[
+        {"type": "commit_author", "person": "alice", "ref": "commit/aaa", "weight": 4},
+        {"type": "commit_author", "person": "bob", "ref": "commit/bbb", "weight": 4},
+        {"type": "yaml_edit", "person": "bob", "ref": "commit/bbb/S-1.md",
+         "weight": weight, "tags": [tag]},
+    ]))
+
+    cmd_all_items(root)
+    bob = next(c for c in load_md(path)["contributors"] if c["person"] == "bob")
+    assert bob["contribution_score"] == score
+    assert bob["cw"] == cw
+    assert validate_syntax.validate_markdown(path, strict=True) == ([], [])
+
+
+def test_signed_weights_do_not_require_a_specific_signal_type_or_tag():
+    data = _story(status="Backlog", contributors=[{
+        "person": "alice", "cw": 1, "contribution_score": 3.5,
+        "signals": [
+            {"type": "commit_author", "ref": "commit/aaa", "weight": 4},
+            {"type": "custom", "ref": "commit/bbb", "weight": "-0.5"},
+        ],
+    }])
+    assert validate_backlog_schema(_path("stories", "S-1"), data, strict=True) == ([], [])
+
+
+@pytest.mark.parametrize("bad", ["oops", None, True, float("nan"), float("-inf")])
+def test_contributor_audit_values_must_be_numeric(bad):
+    data = _story(status="Backlog", contributors=[{
+        "person": "alice", "cw": 1, "contribution_score": bad,
+        "signals": [{"type": "yaml_edit", "ref": "commit/aaa/S-1.md", "weight": bad}],
+    }])
+    errors, _ = validate_backlog_schema(_path("stories", "S-1"), data)
+    assert any("contribution_score must be numeric" in e for e in errors)
+    assert any("signals[0].weight must be numeric" in e for e in errors)
+
+
+@pytest.mark.parametrize("cw", [-0.5, 1.5])
+def test_out_of_range_cw_is_still_invalid(cw):
+    data = _story(status="Backlog", contributors=[{"person": "alice", "cw": cw}])
+    errors, _ = validate_backlog_schema(_path("stories", "S-1"), data)
+    assert any("cw must be in [0,1]" in e for e in errors)
+
+
 # ---------------------------------------------------------------------------
 # D-102: create writes a Feature with `js: 0`; the estimate is due when work
 # starts — from Implementing on, all four WSJF inputs above 0.
