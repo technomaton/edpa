@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.25.2 — 2026-12-17
+
+### Fixed
+
+- **The syntax check rejected negative signal weights and contributor
+  scores (D-80, #102, #103).** The evidence hook records a `yaml_edit`
+  revert with a negative weight. A contributor refresh copies that weight
+  into `contributors[].signals[]`, but the revert tag stays in
+  `evidence[]`. Since 2.22.0 (D-80) the raw `contribution_score` also stays
+  negative for audit, and only the share calculation clamps it at 0.
+  `validate_syntax.py` still required both values to be at least 0, so an
+  item with a revert failed the check once its contributors were
+  refreshed, although its `cw` shares were correct. Both fields now accept
+  any finite signed number; text, `null`, booleans, NaN and infinities
+  still fail. The `cw` bounds, the share-sum check and the scoring are
+  unchanged.
+
 ## 2.25.1 — 2026-11-05
 
 ### Fixed
